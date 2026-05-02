@@ -15,7 +15,8 @@ import { checkSkillHealth } from '../skills/skillHealth.js'
 import { detectSkillConflicts } from '../skills/conflicts.js'
 import { listSkillTargets } from '../skills/targets.js'
 import { getGithubBaseUrl, testGithubConnectivity } from '../skills/githubProxy.js'
-import { moveToTrash as moveToTrashFs } from '../trash/store.js'
+import { moveToTrash as moveToTrashFs, listTrash, restoreFromTrash, purgeOne, TrashConflictError, TrashNotFoundError } from '../trash/store.js'
+import { createSnapshot, listSnapshots, restoreSnapshot, deleteSnapshot } from '../skills/snapshot.js'
 import { invalidateCache } from './skills.js'
 
 export async function managedSkillRoutes(app: FastifyInstance) {
@@ -242,5 +243,72 @@ export async function managedSkillRoutes(app: FastifyInstance) {
   app.get('/api/managed-skills/github-status', async () => {
     const connectivity = await testGithubConnectivity()
     return { ok: true, baseUrl: getGithubBaseUrl(), connectivity }
+  })
+
+  // ─── Trash ──────────────────────────────────────────────────────────────────
+
+  app.get('/api/managed-skills/trash', async () => {
+    const items = await listTrash()
+    return { ok: true, items }
+  })
+
+  app.post<{
+    Params: { trashId: string }
+    Querystring: { force?: string }
+  }>('/api/managed-skills/trash/:trashId/restore', async (req, reply) => {
+    const { trashId } = req.params
+    const force = req.query.force === 'true' || req.query.force === '1'
+    try {
+      const meta = await restoreFromTrash(trashId, force)
+      invalidateCache()
+      return { ok: true, meta }
+    } catch (err: any) {
+      if (err instanceof TrashNotFoundError) {
+        reply.status(404)
+        return { ok: false, error: err.message }
+      }
+      if (err instanceof TrashConflictError) {
+        reply.status(409)
+        return { ok: false, error: err.message, hint: 'Use ?force=true to overwrite' }
+      }
+      reply.status(500)
+      return { ok: false, error: err?.message || String(err) }
+    }
+  })
+
+  app.delete<{ Params: { trashId: string } }>('/api/managed-skills/trash/:trashId', async (req, reply) => {
+    const ok = await purgeOne(req.params.trashId)
+    if (!ok) { reply.status(404); return { ok: false, error: 'Not found' } }
+    return { ok: true }
+  })
+
+  // ─── Snapshots (Backup & Restore) ──────────────────────────────────────────
+
+  app.get('/api/managed-skills/snapshots', async () => {
+    const snapshots = await listSnapshots()
+    return { ok: true, snapshots }
+  })
+
+  app.post<{
+    Body?: { description?: string }
+  }>('/api/managed-skills/snapshots', async (req) => {
+    const snapshot = await createSnapshot(req.body?.description)
+    return { ok: true, snapshot }
+  })
+
+  app.post<{
+    Params: { snapshotId: string }
+    Body?: { restoreDeployments?: boolean }
+  }>('/api/managed-skills/snapshots/:snapshotId/restore', async (req, reply) => {
+    const result = await restoreSnapshot(req.params.snapshotId, { restoreDeployments: req.body?.restoreDeployments })
+    if (!result.ok) { reply.status(404) }
+    invalidateCache()
+    return result
+  })
+
+  app.delete<{ Params: { snapshotId: string } }>('/api/managed-skills/snapshots/:snapshotId', async (req, reply) => {
+    const ok = await deleteSnapshot(req.params.snapshotId)
+    if (!ok) { reply.status(404); return { ok: false, error: 'Not found' } }
+    return { ok: true }
   })
 }

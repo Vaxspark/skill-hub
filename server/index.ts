@@ -14,6 +14,7 @@ import { syncRoutes } from './routes/sync.js'
 import { mcpRoutes } from './routes/mcps.js'
 import { skillRegistryRoutes } from './routes/skillRegistry.js'
 import { managedSkillRoutes } from './routes/managedSkills.js'
+import { resourceRoutes } from './routes/resources.js'
 import { startWatcher, stopWatcher, type WatchCallback } from './scanner/watcher.js'
 import { invalidateCache } from './routes/skills.js'
 import { fullScan } from './scanner/discovery.js'
@@ -41,6 +42,7 @@ await app.register(syncRoutes)
 await app.register(mcpRoutes)
 await app.register(skillRegistryRoutes)
 await app.register(managedSkillRoutes)
+await app.register(resourceRoutes)
 
 // Health check
 app.get('/api/health', async () => ({ status: 'ok' }))
